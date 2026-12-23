@@ -1,0 +1,25 @@
+name: Remove after 30 minutes
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency: # a newer version replaces the older one and starts its own 30 minutes
+  group: expire
+  cancel-in-progress: true
+jobs:
+  expire:
+    if: startsWith(github.event.head_commit.message, 'Version ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          case "$MESSAGE" in *"[one minute test]"*) sleep 60 ;; *) sleep 1800 ;; esac
+          now=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          [ "$now" = "$GITHUB_SHA" ] || { echo "Something newer is published, leaving it alone"; exit 0; }
+          # Every version is one commit on top of this page, so going back one removes it from the history too.
+          base=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq '.parents[0].sha')
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" -f sha="$base" -F force=true --jq .object.sha
